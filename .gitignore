@@ -1,0 +1,20 @@
+# Node modules
+node_modules/
+
+# Env files
+.env
+.env.prod
+.env.dev
+.env.local
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Prisma generated folders
+prisma/generated/
+
+# Build output
+dist/
+build/

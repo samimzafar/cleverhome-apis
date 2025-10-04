@@ -1,0 +1,346 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  previewFeatures = ["prismaSchemaFolder"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===== USER MODEL =====
+model User {
+  id             String    @id @default(uuid())
+  email          String    @unique
+  password       String?
+  isVerified     Boolean   @default(false)
+  isPasswordSet  Boolean   @default(false)
+  firstName      String?
+  lastName       String?
+  profileImage   String?
+  profileImageUrl String?
+  initialPlanChoice String? @map("initial_plan_choice")
+  initialPlanType     String?   
+  
+  
+  // RevenueCat fields
+revenuecatUserId String? @unique
+isSubscribed Boolean? @default(false)
+ subscriptionExpiresAt DateTime?
+ subscriptionType String?
+ productId String?
+  
+  
+  // Stripe fields
+  stripeCustomerId String?  @unique @map("stripe_customer_id")
+  currentPlan    String?   @map("current_plan")
+  planType       String?   @map("plan_type")
+  planExpiresAt  DateTime? @map("plan_expires_at")
+
+  createdAt      DateTime  @default(now())
+  deviceToken    String?   @unique
+  deviceType     String?
+  timezone       String?   @default("America/Toronto")
+  defaultAddressId String?
+
+  isBlocked      Boolean   @default(false)     
+  isActive       Boolean   @default(true)   
+  isDeleted     Boolean   @default(false)
+  blockedAt      DateTime?
+  
+  // Relations
+  address                Address[]  
+  defaultAddress         Address?   @relation("DefaultAddress", fields: [defaultAddressId], references: [id], onDelete: SetNull)
+  tasks                  Task[]    
+  recurringTaskSeries    RecurringTaskSeries[]  // ✅ NEW: User's recurring series
+  userSelectedSystems    UserSelectedSystem[]
+  refreshTokens          RefreshToken[]
+  notifications          Notification[]
+  subscriptions          Subscription[]
+  shoppingListItems      ShoppingListItem[]
+
+  @@index([isBlocked])
+  @@index([isActive])
+  @@index([email, isActive])
+
+  @@map("users")
+}
+
+// ===== RECURRING TASK SERIES MODEL =====
+model RecurringTaskSeries {
+  id                   String     @id @default(uuid())
+  userId               String    
+  userSelectedSystemId String     
+  title                String
+  startDate           DateTime    @map("start_date")
+  endDate             DateTime?   @map("end_date")
+  repeat              RepeatType  @default(NO_REPEAT)
+  customRepeatDays    String[]    
+  customRepeatInterval Int        @default(1)
+  isActive            Boolean     @default(true) @map("is_active")
+  createdAt           DateTime    @default(now()) 
+  updatedAt           DateTime    @updatedAt 
+  
+  // Relations
+  user                User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userSelectedSystem  UserSelectedSystem  @relation(fields: [userSelectedSystemId], references: [id], onDelete: Cascade)
+  tasks               Task[]
+  taskOverrides       TaskOverride[]      // ✅ NEW: Override relationships
+  shoppingListItems   ShoppingListItem[]
+  
+  @@index([userId])
+  @@index([isActive])
+  @@index([startDate])
+  @@index([userId, isActive])
+  @@map("recurring_task_series")
+}
+
+// ===== NEW: TASK OVERRIDE MODEL =====
+model TaskOverride {
+  id                    String     @id @default(uuid())
+  recurringTaskSeriesId String     @map("recurring_task_series_id")
+  originalDate          DateTime   @map("original_date")     // The date this task would normally occur
+  overrideDate          DateTime?  @map("override_date")     // New scheduled date (null = skip)
+  overrideTitle         String?    @map("override_title")    // Custom title for this occurrence
+  overrideType          OverrideType @default(RESCHEDULE)
+  createdAt             DateTime   @default(now()) @map("created_at")
+  updatedAt             DateTime   @updatedAt @map("updated_at")
+  
+  // Relations
+  recurringTaskSeries   RecurringTaskSeries @relation(fields: [recurringTaskSeriesId], references: [id], onDelete: Cascade)
+  
+  @@unique([recurringTaskSeriesId, originalDate])
+  @@index([recurringTaskSeriesId])
+  @@index([originalDate])
+  @@index([overrideDate])
+  @@index([overrideType])
+  @@map("task_overrides")
+}
+
+// ===== UPDATED TASK MODEL =====
+model Task {
+  id                     String              @id @default(uuid())
+  userId                 String              
+  userSelectedSystemId   String?             
+  recurringTaskSeriesId  String?             @map("recurring_task_series_id")
+  originalScheduledDate  DateTime?           @map("original_scheduled_date") // ✅ NEW: Track original date for overridden tasks
+  title                  String
+  date                   DateTime            // Actual execution date (can be overridden)
+  status                 TaskStatus          @default(PENDING)
+  isOverride            Boolean             @default(false) @map("is_override") // ✅ NEW: Mark if this is an override
+  notificationSent       Boolean             @default(false)
+  reminderSent          Boolean             @default(false)
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+  
+  // Relations
+  user                   User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userSelectedSystem     UserSelectedSystem? @relation(fields: [userSelectedSystemId], references: [id], onDelete: SetNull)
+  recurringTaskSeries    RecurringTaskSeries? @relation(fields: [recurringTaskSeriesId], references: [id], onDelete: SetNull)
+  shoppingListItems      ShoppingListItem[]
+  
+  @@index([userId, date])
+  @@index([recurringTaskSeriesId])
+  @@index([status])
+  @@index([date])
+  @@index([userId, status])
+  @@index([originalScheduledDate])
+  @@index([isOverride])
+  @@map("tasks")
+}
+
+
+// ===== UPDATED SHOPPING LIST MODEL =====
+model ShoppingListItem {
+  id                     String              @id @default(uuid())
+  recurringTaskSeriesId  String?             @map("recurring_task_series_id")
+  taskId                 String?             @map("task_id")
+  userId                 String              
+  name                   String
+  createdAt              DateTime            @default(now()) 
+  
+  // Relations
+  user                   User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recurringTaskSeries    RecurringTaskSeries? @relation(fields: [recurringTaskSeriesId], references: [id], onDelete: Cascade)
+  task                   Task?               @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  
+  // ✅ REMOVED: @@check constraint (not supported in your Prisma version)
+  // We'll handle the "either series OR task" validation in the application layer
+  
+  @@index([recurringTaskSeriesId])
+  @@index([taskId])
+  @@index([userId])
+  @@map("shopping_list_items")
+}
+
+// ===== SUBSCRIPTION MODEL =====
+model Subscription {
+  id                    String   @id @default(uuid())
+  userId                String   @map("user_id")
+  stripeSubscriptionId  String   @unique @map("stripe_subscription_id")
+  stripePriceId         String   @map("stripe_price_id")
+  status                String
+  currentPeriodStart    DateTime @map("current_period_start")
+  currentPeriodEnd      DateTime @map("current_period_end")
+  cancelAtPeriodEnd     Boolean  @default(false) @map("cancel_at_period_end")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+  
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("subscriptions")
+}
+
+// ===== REFRESH TOKEN MODEL =====
+model RefreshToken {
+  id            String   @id @default(uuid())
+  token         String   @unique
+  userId        String   
+  userAgent     String?  
+  ipAddress     String?  
+  issuedAt      DateTime @default(now()) 
+  expiresAt     DateTime 
+  isRevoked     Boolean  @default(false) 
+  
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("refresh_tokens")
+}
+
+// ===== TOKEN BLACKLIST MODEL =====
+model TokenBlacklist {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  expiresAt DateTime 
+  createdAt DateTime @default(now()) 
+  
+  @@map("token_blacklist")
+}
+
+// ===== OTP REQUEST MODEL =====
+model OtpRequest {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  otp       String
+  expiresAt DateTime 
+  createdAt DateTime @default(now()) 
+  
+  @@unique([email, otp])
+  @@map("otp_requests")
+}
+
+// ===== SYSTEM MODEL =====
+model System {
+  id          String      @id @default(uuid())
+  name        String
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  // Relations
+  subSystems  SubSystem[] 
+  userSelectedSystems UserSelectedSystem[]
+  
+  @@map("systems")
+}
+
+// ===== SUB-SYSTEM MODEL =====
+model SubSystem {
+  id         String   @id @default(uuid())
+  name       String
+  systemId   String  
+  createdAt  DateTime @default(now()) 
+  updatedAt  DateTime @updatedAt 
+
+  // Relations
+  system     System   @relation(fields: [systemId], references: [id], onDelete: Cascade)
+  userSelectedSystems UserSelectedSystem[]
+  
+  @@map("sub_systems")
+}
+
+// ===== USER SELECTED SYSTEM MODEL =====
+model UserSelectedSystem {
+  id          String    @id @default(uuid())
+  userId      String    
+  systemId    String    
+  subSystemId String?   
+  addressId   String    
+  createdAt   DateTime  @default(now()) 
+  updatedAt   DateTime  @updatedAt 
+  
+  // Relations
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  system      System    @relation(fields: [systemId], references: [id], onDelete: Cascade)
+  subSystem   SubSystem? @relation(fields: [subSystemId], references: [id], onDelete: SetNull)
+  address     Address   @relation(fields: [addressId], references: [id], onDelete: Cascade)
+  tasks       Task[]
+  recurringTaskSeries RecurringTaskSeries[]  // ✅ NEW: Series can use this system
+  
+  @@unique([userId, systemId, subSystemId, addressId])
+  @@map("user_selected_systems")
+}
+
+// ===== ADDRESS MODEL =====
+model Address {
+  id             String   @id @default(uuid())
+  userId         String   
+  label          String
+  address_lookup  String?  
+  street         String
+  unit           String?
+  city           String
+  postalCode     String   
+  province       String
+  latitude       String?
+  longitude      String?
+  createdAt      DateTime @default(now()) 
+  
+  // Relations
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userSelectedSystems UserSelectedSystem[]
+  defaultForUsers User[]  @relation("DefaultAddress")
+  
+  @@map("addresses")
+}
+
+// ===== NOTIFICATION MODEL =====
+model Notification {
+  id        String    @id @default(uuid())
+  title     String
+  body      String
+  data      Json      @default("{}")
+  sentAt    DateTime  @default(now()) 
+  userId    String   
+  isRead    Boolean   @default(false) 
+  
+  // Relations
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("notifications")
+}
+
+// ===== ENUMS =====
+enum RepeatType {
+  NO_REPEAT
+  DAILY
+  WEEKLY
+  WEEKDAYS
+  MONTHLY
+  YEARLY
+  CUSTOM
+}
+
+enum TaskStatus {
+  PENDING
+  COMPLETED
+  OVERDUE
+}
+
+enum OverrideType {
+  RESCHEDULE
+  SKIP
+  CUSTOM
+}

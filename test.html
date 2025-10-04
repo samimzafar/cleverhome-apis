@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Profile Management</title>
+  <style>
+    .button-container {
+      margin-top: 10px;
+      display: flex;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+  <h2>Profile Management</h2>
+
+  <form id="profileForm" enctype="multipart/form-data">
+    <label>First Name:</label><br />
+    <input type="text" name="firstName" id="firstName" required /><br /><br />
+
+    <label>Last Name:</label><br />
+    <input type="text" name="lastName" id="lastName" required /><br /><br />
+
+    <label>Profile Image:</label><br />
+    <input type="file" name="profileImage" accept="image/*" /><br /><br />
+
+    <label>JWT Token:</label><br />
+    <input type="text" id="token" placeholder="Paste your Bearer token here" required style="width: 100%;" /><br /><br />
+
+    <div class="button-container">
+      <button type="submit">Update Profile</button>
+      <button type="button" id="getProfileBtn">Get Profile</button>
+    </div>
+  </form>
+
+  <div id="profileImageContainer" style="margin-top: 20px; display: none;">
+    <h3>Profile Image</h3>
+    <img id="profileImage" style="max-width: 200px; max-height: 200px;" />
+  </div>
+
+  <pre id="response"></pre>
+
+  <script>
+    const form = document.getElementById('profileForm');
+    const responseBox = document.getElementById('response');
+    const getProfileBtn = document.getElementById('getProfileBtn');
+    const firstNameInput = document.getElementById('firstName');
+    const lastNameInput = document.getElementById('lastName');
+    const profileImageContainer = document.getElementById('profileImageContainer');
+    const profileImageElement = document.getElementById('profileImage');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const formData = new FormData(form);
+      const token = document.getElementById('token').value;
+
+      try {
+        const res = await fetch('http://localhost:3000/profile/update', {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          body: formData,
+        });
+
+        const result = await res.json();
+        responseBox.textContent = JSON.stringify(result, null, 2);
+      } catch (err) {
+        responseBox.textContent = 'Error: ' + err.message;
+      }
+    });
+
+    getProfileBtn.addEventListener('click', async () => {
+      const token = document.getElementById('token').value;
+      
+      if (!token) {
+        responseBox.textContent = 'Error: JWT Token is required';
+        return;
+      }
+
+      try {
+        const res = await fetch('http://localhost:3000/profile', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json'
+          }
+        });
+
+        const result = await res.json();
+        responseBox.textContent = JSON.stringify(result, null, 2);
+        
+        // Fill form fields with retrieved data
+        if (result.success && result.data) {
+          firstNameInput.value = result.data.firstName || '';
+          lastNameInput.value = result.data.lastName || '';
+          
+          // Display profile image if available
+          if (result.data.profileImageUrl) {
+            profileImageElement.src = result.data.profileImageUrl;
+            profileImageContainer.style.display = 'block';
+          } else {
+            profileImageContainer.style.display = 'none';
+          }
+        }
+      } catch (err) {
+        responseBox.textContent = 'Error: ' + err.message;
+      }
+    });
+  </script>
+</body>
+</html>
